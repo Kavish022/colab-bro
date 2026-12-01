@@ -2,6 +2,9 @@ import { NextResponse } from "next/server";
 import { MemberRole, type Profile } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { createClient } from "@/lib/supabase/server";
+import { ApiError } from "@/server/middleware/core-auth";
+
+export { ApiError };
 
 const ROLE_WEIGHT: Record<MemberRole, number> = {
   VIEWER: 1,
@@ -19,15 +22,6 @@ const PALETTE = [
   "#ec4899",
   "#06b6d4",
 ];
-
-export class ApiError extends Error {
-  constructor(
-    public status: number,
-    message: string
-  ) {
-    super(message);
-  }
-}
 
 export function handleApiError(error: unknown) {
   if (error instanceof ApiError) {

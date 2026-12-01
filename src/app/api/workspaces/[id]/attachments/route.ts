@@ -2,9 +2,8 @@ import crypto from "node:crypto";
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
-import { createClient } from "@/lib/supabase/server";
+import { createSignedUploadSlot } from "@/lib/supabase/server";
 import {
-  ApiError,
   authorizeWorkspaceMember,
   handleApiError,
   requireUser,
@@ -33,18 +32,8 @@ export async function POST(request: NextRequest, context: Ctx) {
     const safeName = input.fileName.replace(/[^a-zA-Z0-9._-]/g, "_");
     const storageKey = `workspaces/${workspaceId}/${crypto.randomUUID()}-${safeName}`;
 
-    const supabase = await createClient();
-    const { data, error } = await supabase.storage
-      .from("document-assets")
-      .createSignedUploadUrl(storageKey);
-
-    if (error || !data) {
-      throw new ApiError(500, error?.message ?? "Failed to create upload URL");
-    }
-
-    const {
-      data: { publicUrl },
-    } = supabase.storage.from("document-assets").getPublicUrl(storageKey);
+    const { signedUrl, token, publicUrl } =
+      await createSignedUploadSlot(storageKey);
 
     const attachment = await prisma.attachment.create({
       data: {
@@ -72,8 +61,8 @@ export async function POST(request: NextRequest, context: Ctx) {
     return NextResponse.json(
       {
         attachment,
-        signedUrl: data.signedUrl,
-        token: data.token,
+        signedUrl,
+        token,
         publicUrl,
       },
       { status: 201 }

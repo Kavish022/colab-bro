@@ -16,6 +16,7 @@ import {
   X,
 } from "lucide-react";
 import type { Socket } from "socket.io-client";
+import { uploadFileToSignedUrl } from "@/lib/supabase/client";
 import { Button, Input } from "@/components/ui";
 import { ChannelGovernanceModal } from "@/components/workspace/ChannelModals";
 import type {
@@ -354,16 +355,12 @@ export default function ChannelChat({
         }),
       });
       if (!res.ok) return;
-      const { attachment, signedUrl } = await res.json();
-      const putRes = await fetch(signedUrl, {
-        method: "PUT",
-        headers: { "Content-Type": file.type || "application/octet-stream" },
-        body: file,
-      });
-      if (putRes.ok) {
-        setPendingAttachmentIds((prev) => [...prev, attachment.id]);
-        setPendingFileNames((prev) => [...prev, file.name]);
-      }
+      const { attachment, token } = await res.json();
+      await uploadFileToSignedUrl(attachment.storageKey, token, file);
+      setPendingAttachmentIds((prev) => [...prev, attachment.id]);
+      setPendingFileNames((prev) => [...prev, file.name]);
+    } catch (err) {
+      console.error("[Attachment Upload Error]", err);
     } finally {
       setUploading(false);
       if (fileRef.current) fileRef.current.value = "";

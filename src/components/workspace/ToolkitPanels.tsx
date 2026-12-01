@@ -16,6 +16,7 @@ import {
   Plus,
 } from "lucide-react";
 import Editor from "@/components/Editor";
+import { uploadFileToSignedUrl } from "@/lib/supabase/client";
 import { Button, Input, Select, Textarea } from "@/components/ui";
 import { SupabaseYjsProvider } from "@/lib/yjs/supabase-provider";
 import type {
@@ -576,13 +577,11 @@ export function FilesPanel({
         }),
       });
       if (!res.ok) return;
-      const { signedUrl } = await res.json();
-      await fetch(signedUrl, {
-        method: "PUT",
-        headers: { "Content-Type": file.type || "application/octet-stream" },
-        body: file,
-      });
+      const { attachment, token } = await res.json();
+      await uploadFileToSignedUrl(attachment.storageKey, token, file);
       onRefresh();
+    } catch (err) {
+      console.error("[File Upload Error]", err);
     } finally {
       setUploading(false);
       if (inputRef.current) inputRef.current.value = "";

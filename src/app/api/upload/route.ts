@@ -3,8 +3,8 @@ import { NextResponse, type NextRequest } from "next/server";
 import { MemberRole } from "@prisma/client";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
-import { createClient } from "@/lib/supabase/server";
-import { ApiError, handleApiError, requireDocRole } from "@/lib/auth/rbac";
+import { createSignedUploadSlot } from "@/lib/supabase/server";
+import { handleApiError, requireDocRole } from "@/lib/auth/rbac";
 
 const ALLOWED_MIME_TYPES = new Set([
   "image/png",
@@ -41,18 +41,8 @@ export async function POST(request: NextRequest) {
     const ext = fileName.split(".").pop()?.toLowerCase() ?? "png";
     const storageKey = `docs/${documentId}/${crypto.randomUUID()}.${ext}`;
 
-    const supabase = await createClient();
-    const { data, error } = await supabase.storage
-      .from("document-assets")
-      .createSignedUploadUrl(storageKey);
-
-    if (error || !data) {
-      throw new ApiError(500, error?.message ?? "Failed to create upload URL");
-    }
-
-    const {
-      data: { publicUrl },
-    } = supabase.storage.from("document-assets").getPublicUrl(storageKey);
+    const { signedUrl, token, publicUrl } =
+      await createSignedUploadSlot(storageKey);
 
     await prisma.asset.create({
       data: {
@@ -64,8 +54,8 @@ export async function POST(request: NextRequest) {
     });
 
     return NextResponse.json({
-      signedUrl: data.signedUrl,
-      token: data.token,
+      signedUrl,
+      token,
       storageKey,
       publicUrl,
     });

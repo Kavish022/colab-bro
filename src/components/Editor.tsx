@@ -7,6 +7,7 @@ import Placeholder from "@tiptap/extension-placeholder";
 import Collaboration from "@tiptap/extension-collaboration";
 import Image from "@tiptap/extension-image";
 import * as Y from "yjs";
+import { uploadFileToSignedUrl } from "@/lib/supabase/client";
 import {
   Bold,
   Italic,
@@ -84,15 +85,9 @@ export default function Editor({
       });
 
       if (!res.ok) throw new Error("Failed to get upload URL");
-      const { signedUrl, publicUrl } = await res.json();
+      const { storageKey, token, publicUrl } = await res.json();
 
-      const uploadRes = await fetch(signedUrl, {
-        method: "PUT",
-        headers: { "Content-Type": file.type },
-        body: file,
-      });
-
-      if (!uploadRes.ok) throw new Error("Upload to storage failed");
+      await uploadFileToSignedUrl(storageKey, token, file);
       editor.chain().focus().setImage({ src: publicUrl }).run();
     } catch (err) {
       console.error("[Image Upload]", err);
