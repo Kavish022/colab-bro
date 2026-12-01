@@ -1,0 +1,117 @@
+enum MemberRole {
+  OWNER
+  EDITOR
+  COMMENTER
+  VIEWER
+
+  @@schema("public")
+}
+
+enum RoleKey {
+  OWNER
+  ADMIN
+  MODERATOR
+  MEMBER
+  GUEST
+
+  @@schema("public")
+}
+
+model Profile {
+  id         String    @id @db.Uuid
+  email      String    @unique
+  name       String
+  avatarUrl  String?   @map("avatar_url")
+  color      String    @default("#3b82f6")
+  lastSeenAt DateTime? @map("last_seen_at")
+  createdAt  DateTime  @default(now()) @map("created_at")
+  updatedAt  DateTime  @updatedAt @map("updated_at")
+
+  ownedDocuments Document[]        @relation("DocumentOwner")
+  memberships    DocumentMember[]
+  versions       DocumentVersion[]
+  comments       Comment[]
+
+  ownedWorkspaces         Workspace[]            @relation("WorkspaceOwner")
+  workspaceMemberships    WorkspaceMember[]
+  sentInvitations         WorkspaceInvitation[]  @relation("InvitationSender")
+  workspaceJoinRequests   WorkspaceJoinRequest[] @relation("WsJoinRequester")
+  reviewedWsJoinRequests  WorkspaceJoinRequest[] @relation("WsJoinReviewer")
+  createdClusters         Cluster[]              @relation("ClusterCreator")
+  clusterMemberships      ClusterMember[]
+  createdChannels         Channel[]              @relation("ChannelCreator")
+  channelMemberships      ChannelMember[]
+  channelJoinRequests     ChannelJoinRequest[]   @relation("JoinRequester")
+  reviewedJoinRequests    ChannelJoinRequest[]   @relation("JoinReviewer")
+  sentChannelInvites      ChannelInvitation[]    @relation("ChannelInviteSender")
+  receivedChannelInvites ChannelInvitation[]    @relation("ChannelInviteRecipient")
+  messages                Message[]
+  pinnedMessages          Message[]              @relation("MessagePinner")
+  messageReactions        MessageReaction[]
+  messageReceipts         MessageReceipt[]
+  attachments             Attachment[]
+  codeSnippets            CodeSnippet[]
+  whiteboards             Whiteboard[]
+  createdTasks            Task[]                 @relation("TaskCreator")
+  assignedTasks           Task[]                 @relation("TaskAssignee")
+  notifications           Notification[]         @relation("NotificationRecipient")
+  actedNotifications      Notification[]         @relation("NotificationActor")
+  notificationPrefs       NotificationPreference[]
+  auditLogs               AuditLog[]             @relation("AuditActor")
+  startedCalls            CallSession[]          @relation("CallStarter")
+
+  // Cross-workspace networking & global direct messaging (networking schema)
+  sentConnections     UserConnection[] @relation("ConnectionRequester")
+  receivedConnections UserConnection[] @relation("ConnectionAddressee")
+  dmThreadsAsA        DirectThread[]   @relation("DmUserA")
+  dmThreadsAsB        DirectThread[]   @relation("DmUserB")
+  sentDirectMessages  DirectMessage[]  @relation("DmSender")
+
+  @@map("profiles")
+  @@schema("public")
+}
+
+model Role {
+  id          String   @id @default(uuid()) @db.Uuid
+  key         RoleKey  @unique
+  name        String
+  description String   @default("")
+  rank        Int      @default(1)
+  isSystem    Boolean  @default(true) @map("is_system")
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  permissions      RolePermission[]
+  workspaceMembers WorkspaceMember[]
+  clusterMembers   ClusterMember[]
+  channelMembers   ChannelMember[]
+  invitations      WorkspaceInvitation[]
+
+  @@map("roles")
+  @@schema("public")
+}
+
+model Permission {
+  id          String   @id @default(uuid()) @db.Uuid
+  key         String   @unique
+  description String   @default("")
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  roles RolePermission[]
+
+  @@map("permissions")
+  @@schema("public")
+}
+
+model RolePermission {
+  id           String @id @default(uuid()) @db.Uuid
+  roleId       String @map("role_id") @db.Uuid
+  permissionId String @map("permission_id") @db.Uuid
+
+  role       Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@unique([roleId, permissionId])
+  @@index([permissionId])
+  @@map("role_permissions")
+  @@schema("public")
+}

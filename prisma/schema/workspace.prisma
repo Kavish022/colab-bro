@@ -1,0 +1,170 @@
+enum WorkspaceVisibility {
+  PUBLIC
+  PRIVATE
+
+  @@schema("public")
+}
+
+enum WorkspaceJoinPolicy {
+  APPROVAL_REQUIRED
+  OPEN
+
+  @@schema("public")
+}
+
+enum JoinRequestStatus {
+  PENDING
+  APPROVED
+  REJECTED
+
+  @@schema("public")
+}
+
+model Workspace {
+  id          String              @id @default(uuid()) @db.Uuid
+  slug        String              @unique
+  name        String
+  description String              @default("")
+  visibility  WorkspaceVisibility @default(PRIVATE)
+  joinPolicy  WorkspaceJoinPolicy @default(APPROVAL_REQUIRED) @map("join_policy")
+  settings    Json                @default("{}")
+  ownerId     String              @map("owner_id") @db.Uuid
+  isArchived  Boolean             @default(false) @map("is_archived")
+  archivedAt  DateTime?           @map("archived_at")
+  createdAt   DateTime            @default(now()) @map("created_at")
+  updatedAt   DateTime            @updatedAt @map("updated_at")
+
+  owner             Profile                  @relation("WorkspaceOwner", fields: [ownerId], references: [id], onDelete: Restrict)
+  members           WorkspaceMember[]
+  invitations       WorkspaceInvitation[]
+  joinRequests      WorkspaceJoinRequest[]
+  clusters          Cluster[]
+  channels          Channel[]
+  messages          Message[]
+  attachments       Attachment[]
+  documents         Document[]
+  codeSnippets      CodeSnippet[]
+  whiteboards       Whiteboard[]
+  tasks             Task[]
+  notifications     Notification[]
+  notificationPrefs NotificationPreference[]
+  auditLogs         AuditLog[]
+  outboxEvents      OutboxEvent[]
+  callSessions      CallSession[]
+
+  @@index([ownerId])
+  @@index([visibility, isArchived])
+  @@map("workspaces")
+  @@schema("public")
+}
+
+model WorkspaceMember {
+  id          String   @id @default(uuid()) @db.Uuid
+  workspaceId String   @map("workspace_id") @db.Uuid
+  userId      String   @map("user_id") @db.Uuid
+  roleId      String   @map("role_id") @db.Uuid
+  joinedAt    DateTime @default(now()) @map("joined_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  user      Profile   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role      Role      @relation(fields: [roleId], references: [id], onDelete: Restrict)
+
+  @@unique([workspaceId, userId])
+  @@index([userId])
+  @@index([workspaceId, roleId])
+  @@map("workspace_members")
+  @@schema("public")
+}
+
+model WorkspaceInvitation {
+  id          String    @id @default(uuid()) @db.Uuid
+  workspaceId String    @map("workspace_id") @db.Uuid
+  clusterId   String?   @map("cluster_id") @db.Uuid
+  roleId      String    @map("role_id") @db.Uuid
+  invitedById String    @map("invited_by_id") @db.Uuid
+  email       String?
+  token       String    @unique
+  maxUses     Int       @default(1) @map("max_uses")
+  usesCount   Int       @default(0) @map("uses_count")
+  expiresAt   DateTime  @map("expires_at")
+  acceptedAt  DateTime? @map("accepted_at")
+  revokedAt   DateTime? @map("revoked_at")
+  createdAt   DateTime  @default(now()) @map("created_at")
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  cluster   Cluster?  @relation(fields: [clusterId], references: [id], onDelete: SetNull)
+  role      Role      @relation(fields: [roleId], references: [id], onDelete: Restrict)
+  invitedBy Profile   @relation("InvitationSender", fields: [invitedById], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId])
+  @@index([email])
+  @@map("workspace_invitations")
+  @@schema("public")
+}
+
+model WorkspaceJoinRequest {
+  id           String            @id @default(uuid()) @db.Uuid
+  workspaceId  String            @map("workspace_id") @db.Uuid
+  requesterId  String            @map("requester_id") @db.Uuid
+  reviewedById String?           @map("reviewed_by_id") @db.Uuid
+  message      String            @default("")
+  status       JoinRequestStatus @default(PENDING)
+  createdAt    DateTime          @default(now()) @map("created_at")
+  reviewedAt   DateTime?         @map("reviewed_at")
+
+  workspace  Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  requester  Profile   @relation("WsJoinRequester", fields: [requesterId], references: [id], onDelete: Cascade)
+  reviewedBy Profile?  @relation("WsJoinReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
+
+  @@unique([workspaceId, requesterId])
+  @@index([workspaceId, status])
+  @@index([requesterId])
+  @@map("workspace_join_requests")
+  @@schema("public")
+}
+
+model Cluster {
+  id          String   @id @default(uuid()) @db.Uuid
+  workspaceId String   @map("workspace_id") @db.Uuid
+  name        String
+  slug        String
+  description String   @default("")
+  isPrivate   Boolean  @default(false) @map("is_private")
+  isArchived  Boolean  @default(false) @map("is_archived")
+  createdById String   @map("created_by_id") @db.Uuid
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  workspace    Workspace             @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  createdBy    Profile               @relation("ClusterCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  members      ClusterMember[]
+  invitations  WorkspaceInvitation[]
+  channels     Channel[]
+  documents    Document[]
+  codeSnippets CodeSnippet[]
+  whiteboards  Whiteboard[]
+  tasks        Task[]
+
+  @@unique([workspaceId, slug])
+  @@index([workspaceId, isPrivate])
+  @@map("clusters")
+  @@schema("public")
+}
+
+model ClusterMember {
+  id        String   @id @default(uuid()) @db.Uuid
+  clusterId String   @map("cluster_id") @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  roleId    String   @map("role_id") @db.Uuid
+  joinedAt  DateTime @default(now()) @map("joined_at")
+
+  cluster Cluster @relation(fields: [clusterId], references: [id], onDelete: Cascade)
+  user    Profile @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role    Role    @relation(fields: [roleId], references: [id], onDelete: Restrict)
+
+  @@unique([clusterId, userId])
+  @@index([userId])
+  @@map("cluster_members")
+  @@schema("public")
+}

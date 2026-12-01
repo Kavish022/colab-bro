@@ -1,0 +1,60 @@
+enum ConnectionStatus {
+  PENDING
+  ACCEPTED
+  DECLINED
+
+  @@schema("networking")
+}
+
+model UserConnection {
+  id          String           @id @default(uuid()) @db.Uuid
+  requesterId String           @map("requester_id") @db.Uuid
+  addresseeId String           @map("addressee_id") @db.Uuid
+  pairKey     String           @unique @map("pair_key")
+  note        String           @default("")
+  status      ConnectionStatus @default(PENDING)
+  createdAt   DateTime         @default(now()) @map("created_at")
+  updatedAt   DateTime         @updatedAt @map("updated_at")
+
+  requester Profile @relation("ConnectionRequester", fields: [requesterId], references: [id], onDelete: Cascade)
+  addressee Profile @relation("ConnectionAddressee", fields: [addresseeId], references: [id], onDelete: Cascade)
+
+  @@index([addresseeId, status])
+  @@index([requesterId, status])
+  @@map("user_connections")
+  @@schema("networking")
+}
+
+model DirectThread {
+  id            String   @id @default(uuid()) @db.Uuid
+  pairKey       String   @unique @map("pair_key")
+  userAId       String   @map("user_a_id") @db.Uuid
+  userBId       String   @map("user_b_id") @db.Uuid
+  lastMessageAt DateTime @default(now()) @map("last_message_at")
+  createdAt     DateTime @default(now()) @map("created_at")
+
+  userA    Profile         @relation("DmUserA", fields: [userAId], references: [id], onDelete: Cascade)
+  userB    Profile         @relation("DmUserB", fields: [userBId], references: [id], onDelete: Cascade)
+  messages DirectMessage[]
+
+  @@index([userAId, lastMessageAt(sort: Desc)])
+  @@index([userBId, lastMessageAt(sort: Desc)])
+  @@map("direct_threads")
+  @@schema("networking")
+}
+
+model DirectMessage {
+  id        String    @id @default(uuid()) @db.Uuid
+  threadId  String    @map("thread_id") @db.Uuid
+  senderId  String    @map("sender_id") @db.Uuid
+  text      String
+  readAt    DateTime? @map("read_at")
+  createdAt DateTime  @default(now()) @map("created_at")
+
+  thread DirectThread @relation(fields: [threadId], references: [id], onDelete: Cascade)
+  sender Profile      @relation("DmSender", fields: [senderId], references: [id], onDelete: Cascade)
+
+  @@index([threadId, createdAt(sort: Asc)])
+  @@map("direct_messages")
+  @@schema("networking")
+}

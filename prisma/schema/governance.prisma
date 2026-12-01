@@ -1,0 +1,122 @@
+enum NotificationType {
+  MENTION
+  DIRECT_MESSAGE
+  INVITATION
+  TASK_ASSIGNED
+  DOC_UPDATED
+  PERMISSION_CHANGED
+  ANNOUNCEMENT
+
+  @@schema("public")
+}
+
+enum OutboxStatus {
+  PENDING
+  PROCESSED
+  FAILED
+
+  @@schema("public")
+}
+
+enum CallProviderType {
+  WEBRTC_MESH
+  LIVEKIT_SFU
+
+  @@schema("public")
+}
+
+model Notification {
+  id          String           @id @default(uuid()) @db.Uuid
+  workspaceId String?          @map("workspace_id") @db.Uuid
+  recipientId String           @map("recipient_id") @db.Uuid
+  actorId     String?          @map("actor_id") @db.Uuid
+  type        NotificationType
+  title       String
+  body        String           @default("")
+  link        String           @default("/")
+  metadata    Json             @default("{}")
+  readAt      DateTime?        @map("read_at")
+  createdAt   DateTime         @default(now()) @map("created_at")
+
+  workspace Workspace? @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  recipient Profile    @relation("NotificationRecipient", fields: [recipientId], references: [id], onDelete: Cascade)
+  actor     Profile?   @relation("NotificationActor", fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([recipientId, readAt, createdAt(sort: Desc)])
+  @@index([workspaceId])
+  @@map("notifications")
+  @@schema("public")
+}
+
+model NotificationPreference {
+  id           String   @id @default(uuid()) @db.Uuid
+  workspaceId  String   @map("workspace_id") @db.Uuid
+  userId       String   @map("user_id") @db.Uuid
+  muted        Boolean  @default(false)
+  muteMentions Boolean  @default(false) @map("mute_mentions")
+  muteTasks    Boolean  @default(false) @map("mute_tasks")
+  muteDocs     Boolean  @default(false) @map("mute_docs")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  user      Profile   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([workspaceId, userId])
+  @@map("notification_preferences")
+  @@schema("public")
+}
+
+model OutboxEvent {
+  id          String       @id @default(uuid()) @db.Uuid
+  eventType   String       @map("event_type")
+  workspaceId String?      @map("workspace_id") @db.Uuid
+  aggregateId String?      @map("aggregate_id")
+  payload     Json         @default("{}")
+  status      OutboxStatus @default(PENDING)
+  attempts    Int          @default(0)
+  processedAt DateTime?    @map("processed_at")
+  createdAt   DateTime     @default(now()) @map("created_at")
+
+  workspace Workspace? @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@index([status, createdAt])
+  @@map("outbox_events")
+  @@schema("public")
+}
+
+model CallSession {
+  id          String           @id @default(uuid()) @db.Uuid
+  workspaceId String           @map("workspace_id") @db.Uuid
+  channelId   String           @map("channel_id") @db.Uuid
+  startedById String           @map("started_by_id") @db.Uuid
+  provider    CallProviderType @default(WEBRTC_MESH)
+  activeCount Int              @default(0) @map("active_count")
+  startedAt   DateTime         @default(now()) @map("started_at")
+  endedAt     DateTime?        @map("ended_at")
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  channel   Channel   @relation(fields: [channelId], references: [id], onDelete: Cascade)
+  startedBy Profile   @relation("CallStarter", fields: [startedById], references: [id], onDelete: Cascade)
+
+  @@index([channelId, endedAt])
+  @@map("call_sessions")
+  @@schema("public")
+}
+
+model AuditLog {
+  id          String   @id @default(uuid()) @db.Uuid
+  workspaceId String   @map("workspace_id") @db.Uuid
+  actorId     String   @map("actor_id") @db.Uuid
+  action      String
+  targetType  String   @map("target_type")
+  targetId    String?  @map("target_id")
+  metadata    Json     @default("{}")
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  actor     Profile   @relation("AuditActor", fields: [actorId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId, createdAt(sort: Desc)])
+  @@map("audit_logs")
+  @@schema("public")
+}

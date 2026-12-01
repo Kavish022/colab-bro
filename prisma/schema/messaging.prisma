@@ -1,0 +1,210 @@
+enum ChannelType {
+  PUBLIC
+  PRIVATE
+  DIRECT
+
+  @@schema("public")
+}
+
+enum ReceiptStatus {
+  DELIVERED
+  READ
+
+  @@schema("public")
+}
+
+enum ChannelInviteStatus {
+  PENDING
+  ACCEPTED
+  REVOKED
+  EXPIRED
+
+  @@schema("public")
+}
+
+model Channel {
+  id           String      @id @default(uuid()) @db.Uuid
+  workspaceId  String      @map("workspace_id") @db.Uuid
+  clusterId    String?     @map("cluster_id") @db.Uuid
+  name         String
+  topic        String      @default("")
+  type         ChannelType @default(PUBLIC)
+  isRestricted Boolean     @default(false) @map("is_restricted")
+  lastSequence Int         @default(0) @map("last_sequence")
+  dmKey        String?     @map("dm_key")
+  createdById  String      @map("created_by_id") @db.Uuid
+  isArchived   Boolean     @default(false) @map("is_archived")
+  createdAt    DateTime    @default(now()) @map("created_at")
+  updatedAt    DateTime    @updatedAt @map("updated_at")
+
+  workspace    Workspace            @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  cluster      Cluster?             @relation(fields: [clusterId], references: [id], onDelete: Cascade)
+  createdBy    Profile              @relation("ChannelCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  members      ChannelMember[]
+  joinRequests ChannelJoinRequest[]
+  invitations  ChannelInvitation[]
+  messages     Message[]
+  attachments  Attachment[]
+  callSessions CallSession[]
+
+  @@unique([workspaceId, dmKey])
+  @@index([workspaceId, clusterId])
+  @@map("channels")
+  @@schema("public")
+}
+
+model ChannelMember {
+  id                  String   @id @default(uuid()) @db.Uuid
+  channelId           String   @map("channel_id") @db.Uuid
+  userId              String   @map("user_id") @db.Uuid
+  roleId              String   @map("role_id") @db.Uuid
+  permissionsOverride Json     @default("{}") @map("permissions_override")
+  joinedAt            DateTime @default(now()) @map("joined_at")
+
+  channel Channel @relation(fields: [channelId], references: [id], onDelete: Cascade)
+  user    Profile @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role    Role    @relation(fields: [roleId], references: [id], onDelete: Restrict)
+
+  @@unique([channelId, userId])
+  @@index([userId])
+  @@map("channel_members")
+  @@schema("public")
+}
+
+model ChannelJoinRequest {
+  id            String            @id @default(uuid()) @db.Uuid
+  channelId     String            @map("channel_id") @db.Uuid
+  requestedById String            @map("requested_by_id") @db.Uuid
+  reviewedById  String?           @map("reviewed_by_id") @db.Uuid
+  status        JoinRequestStatus @default(PENDING)
+  createdAt     DateTime          @default(now()) @map("created_at")
+  reviewedAt    DateTime?         @map("reviewed_at")
+
+  channel     Channel  @relation(fields: [channelId], references: [id], onDelete: Cascade)
+  requestedBy Profile  @relation("JoinRequester", fields: [requestedById], references: [id], onDelete: Cascade)
+  reviewedBy  Profile? @relation("JoinReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
+
+  @@unique([channelId, requestedById])
+  @@index([channelId, status])
+  @@map("channel_join_requests")
+  @@schema("public")
+}
+
+model ChannelInvitation {
+  id            String              @id @default(uuid()) @db.Uuid
+  channelId     String              @map("channel_id") @db.Uuid
+  invitedById   String              @map("invited_by_id") @db.Uuid
+  invitedUserId String?             @map("invited_user_id") @db.Uuid
+  tokenHash     String              @unique @map("token_hash")
+  expiresAt     DateTime            @map("expires_at")
+  status        ChannelInviteStatus @default(PENDING)
+  createdAt     DateTime            @default(now()) @map("created_at")
+
+  channel     Channel  @relation(fields: [channelId], references: [id], onDelete: Cascade)
+  invitedBy   Profile  @relation("ChannelInviteSender", fields: [invitedById], references: [id], onDelete: Cascade)
+  invitedUser Profile? @relation("ChannelInviteRecipient", fields: [invitedUserId], references: [id], onDelete: SetNull)
+
+  @@index([channelId, status])
+  @@map("channel_invitations")
+  @@schema("public")
+}
+
+model Message {
+  id              String    @id @default(uuid()) @db.Uuid
+  workspaceId     String?   @map("workspace_id") @db.Uuid
+  channelId       String?   @map("channel_id") @db.Uuid
+  documentId      String?   @map("document_id") @db.Uuid
+  parentId        String?   @map("parent_id") @db.Uuid
+  userId          String    @map("user_id") @db.Uuid
+  sequence        Int       @default(0)
+  clientMessageId String?   @map("client_message_id")
+  text            String
+  mentions        String[]  @default([])
+  isPinned        Boolean   @default(false) @map("is_pinned")
+  pinnedById      String?   @map("pinned_by_id") @db.Uuid
+  pinnedAt        DateTime? @map("pinned_at")
+  editedAt        DateTime? @map("edited_at")
+  deletedAt       DateTime? @map("deleted_at")
+  createdAt       DateTime  @default(now()) @map("created_at")
+  updatedAt       DateTime  @default(now()) @updatedAt @map("updated_at")
+
+  workspace   Workspace?        @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  channel     Channel?          @relation(fields: [channelId], references: [id], onDelete: Cascade)
+  document    Document?         @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  parent      Message?          @relation("MessageThread", fields: [parentId], references: [id], onDelete: Cascade)
+  replies     Message[]         @relation("MessageThread")
+  user        Profile           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  pinnedBy    Profile?          @relation("MessagePinner", fields: [pinnedById], references: [id], onDelete: SetNull)
+  reactions   MessageReaction[]
+  receipts    MessageReceipt[]
+  attachments Attachment[]
+
+  @@unique([channelId, clientMessageId])
+  @@index([channelId, sequence])
+  @@index([channelId, createdAt(sort: Asc)])
+  @@index([workspaceId, isPinned])
+  @@index([documentId, createdAt(sort: Asc)])
+  @@index([parentId])
+  @@map("messages")
+  @@schema("public")
+}
+
+model MessageReaction {
+  id        String   @id @default(uuid()) @db.Uuid
+  messageId String   @map("message_id") @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  emoji     String
+  createdAt DateTime @default(now()) @map("created_at")
+
+  message Message @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  user    Profile @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([messageId, userId, emoji])
+  @@index([messageId])
+  @@map("message_reactions")
+  @@schema("public")
+}
+
+model MessageReceipt {
+  id          String        @id @default(uuid()) @db.Uuid
+  messageId   String        @map("message_id") @db.Uuid
+  userId      String        @map("user_id") @db.Uuid
+  status      ReceiptStatus @default(DELIVERED)
+  deliveredAt DateTime      @default(now()) @map("delivered_at")
+  readAt      DateTime?     @map("read_at")
+
+  message Message @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  user    Profile @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([messageId, userId])
+  @@index([userId, status])
+  @@map("message_receipts")
+  @@schema("public")
+}
+
+model Attachment {
+  id          String   @id @default(uuid()) @db.Uuid
+  workspaceId String   @map("workspace_id") @db.Uuid
+  channelId   String?  @map("channel_id") @db.Uuid
+  messageId   String?  @map("message_id") @db.Uuid
+  documentId  String?  @map("document_id") @db.Uuid
+  uploaderId  String   @map("uploader_id") @db.Uuid
+  fileName    String   @map("file_name")
+  storageKey  String   @map("storage_key")
+  url         String
+  mimeType    String   @map("mime_type")
+  sizeBytes   Int      @map("size_bytes")
+  isPinned    Boolean  @default(false) @map("is_pinned")
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  channel   Channel?  @relation(fields: [channelId], references: [id], onDelete: SetNull)
+  message   Message?  @relation(fields: [messageId], references: [id], onDelete: SetNull)
+  document  Document? @relation(fields: [documentId], references: [id], onDelete: SetNull)
+  uploader  Profile   @relation(fields: [uploaderId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId, createdAt(sort: Desc)])
+  @@index([messageId])
+  @@map("attachments")
+  @@schema("public")
+}
