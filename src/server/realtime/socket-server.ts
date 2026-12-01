@@ -5,7 +5,7 @@ import { createAdapter } from "@socket.io/redis-adapter";
 import type { Profile } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import {
-  authenticateFromCookieHeader,
+  authenticateSocketHandshake,
   authorizeChannelAccess,
   authorizeWorkspaceMember,
 } from "@/server/middleware/core-auth";
@@ -35,11 +35,21 @@ type AuthedSocket = Socket<
   SocketData
 >;
 
+function resolveCorsOrigin() {
+  const configured = process.env.CORS_ORIGIN?.trim();
+  if (!configured) return true;
+  const allowList = configured
+    .split(",")
+    .map((o) => o.trim().replace(/\/+$/, ""))
+    .filter(Boolean);
+  return allowList.length > 0 ? allowList : true;
+}
+
 export async function initSocketServer(httpServer: HttpServer) {
   const io = new SocketIOServer(httpServer, {
     path: "/api/socket",
     cors: {
-      origin: true,
+      origin: resolveCorsOrigin(),
       credentials: true,
     },
     transports: ["websocket", "polling"],
@@ -66,9 +76,10 @@ export async function initSocketServer(httpServer: HttpServer) {
 
   io.use(async (socket, next) => {
     try {
-      const profile = await authenticateFromCookieHeader(
-        socket.handshake.headers.cookie
-      );
+      const profile = await authenticateSocketHandshake({
+        token: socket.handshake.auth?.token,
+        cookieHeader: socket.handshake.headers.cookie,
+      });
       if (!profile) {
         return next(new Error("Unauthorized"));
       }

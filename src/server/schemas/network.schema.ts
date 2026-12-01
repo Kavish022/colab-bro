@@ -19,6 +19,10 @@ export const respondConnectionSchema = z.object({
   decision: z.enum(["ACCEPTED", "DECLINED"]),
 });
 
+export const cancelConnectionSchema = z.object({
+  connectionId: z.string().uuid(),
+});
+
 export const sendDirectMessageSchema = z.object({
   text: z.string().trim().min(1).max(4000),
 });

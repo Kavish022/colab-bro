@@ -29,17 +29,26 @@ export const networkRepository = {
       }),
       prisma.userConnection.findMany({
         where: {
-          OR: [
-            { requesterId: currentUserId },
-            { addresseeId: currentUserId },
-          ],
+          OR: [{ requesterId: currentUserId }, { addresseeId: currentUserId }],
         },
         include: {
           requester: {
-            select: { id: true, name: true, email: true, avatarUrl: true, color: true },
+            select: {
+              id: true,
+              name: true,
+              email: true,
+              avatarUrl: true,
+              color: true,
+            },
           },
           addressee: {
-            select: { id: true, name: true, email: true, avatarUrl: true, color: true },
+            select: {
+              id: true,
+              name: true,
+              email: true,
+              avatarUrl: true,
+              color: true,
+            },
           },
         },
         orderBy: { updatedAt: "desc" },
@@ -49,6 +58,17 @@ export const networkRepository = {
     return { profiles, connections };
   },
 
+  // to cancel the network
+
+  async cancelConnectionRequest(connectionId: string, requesterId: string) {
+    return prisma.userConnection.deleteMany({
+      where: {
+        id: connectionId,
+        requesterId,
+        status: "PENDING",
+      },
+    });
+  },
   async listConnections(userId: string) {
     return prisma.userConnection.findMany({
       where: {
@@ -56,10 +76,22 @@ export const networkRepository = {
       },
       include: {
         requester: {
-          select: { id: true, name: true, email: true, avatarUrl: true, color: true },
+          select: {
+            id: true,
+            name: true,
+            email: true,
+            avatarUrl: true,
+            color: true,
+          },
         },
         addressee: {
-          select: { id: true, name: true, email: true, avatarUrl: true, color: true },
+          select: {
+            id: true,
+            name: true,
+            email: true,
+            avatarUrl: true,
+            color: true,
+          },
         },
       },
       orderBy: { updatedAt: "desc" },

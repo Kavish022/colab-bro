@@ -198,13 +198,16 @@ export default function DashboardHub({
                   You don&apos;t belong to any workspace yet. Create your own workspace, browse public workspaces below to request access, or connect and message people directly.
                 </p>
               </div>
-              <button
-                type="button"
-                onClick={() => setCreateOpen(true)}
-                className="px-5 py-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold flex items-center gap-2 shadow-sm transition-all"
-              >
-                <Plus size={16} /> Create Your First Workspace
-              </button>
+              <div className="flex flex-wrap items-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => setCreateOpen(true)}
+                  className="px-5 py-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold flex items-center gap-2 shadow-sm transition-all"
+                >
+                  <Plus size={16} /> Create Your First Workspace
+                </button>
+                <a href="#public-workspaces" className="text-sm font-semibold text-blue-600 dark:text-blue-400 hover:underline">Browse workspaces to join</a>
+              </div>
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs pt-2">
@@ -338,7 +341,7 @@ export default function DashboardHub({
         )}
 
         {/* Public Workspaces Browser (Private workspaces never listed) */}
-        <section className="rounded-2xl bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 p-5 space-y-4">
+        <section id="public-workspaces" className="rounded-2xl bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 p-5 space-y-4">
           <div className="flex items-center justify-between flex-wrap gap-2">
             <div>
               <h2 className="text-xs font-bold uppercase tracking-wider text-gray-500 flex items-center gap-1.5">

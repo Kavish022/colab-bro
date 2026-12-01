@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { Loader2, CheckCircle2, AlertCircle } from "lucide-react";
+import { loginPath } from "@/lib/auth/navigation";
 
 export default function AcceptInvitePage() {
   const params = useParams<{ token: string }>();
@@ -11,25 +12,45 @@ export default function AcceptInvitePage() {
     "loading"
   );
   const [error, setError] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  const requestRef = useRef<{ key: string; promise: Promise<Response> } | null>(null);
 
   useEffect(() => {
+    let active = true;
+    const key = `${params.token}:${attempt}`;
+    // Reuse the request during React's effect replay instead of consuming an invite twice.
+    if (requestRef.current?.key !== key) {
+      requestRef.current = {
+        key,
+        promise: fetch(`/api/invitations/${params.token}/accept`, { method: "POST" }),
+      };
+    }
+    const request = requestRef.current.promise;
     const accept = async () => {
-      const res = await fetch(`/api/invitations/${params.token}/accept`, {
-        method: "POST",
-      });
-      const data = await res.json().catch(() => ({}));
-      if (res.ok && data.workspace?.id) {
-        setStatus("success");
-        setTimeout(() => {
-          router.push(`/workspaces/${data.workspace.id}`);
-        }, 800);
-      } else {
-        setStatus("error");
-        setError(data.error ?? "Unable to accept invitation");
+      try {
+        const res = await request;
+        const data = await res.clone().json().catch(() => ({}));
+        if (!active) return;
+        if (res.status === 401) {
+          router.replace(loginPath(`/invite/${params.token}`));
+        } else if (res.ok && data.workspace?.id) {
+          setStatus("success");
+          router.replace(`/workspaces/${data.workspace.id}`);
+          router.refresh();
+        } else {
+          setStatus("error");
+          setError(data.error ?? "Unable to accept invitation. Ask the workspace owner for a new link.");
+        }
+      } catch {
+        if (active) {
+          setStatus("error");
+          setError("Unable to connect. Please try accepting your invitation again.");
+        }
       }
     };
     void accept();
-  }, [params.token, router]);
+    return () => { active = false; };
+  }, [params.token, router, attempt]);
 
   return (
     <div className="min-h-screen flex items-center justify-center bg-gray-50 dark:bg-gray-900 p-4">
@@ -51,7 +72,14 @@ export default function AcceptInvitePage() {
           <>
             <AlertCircle className="mx-auto text-red-500" size={32} />
             <h1 className="text-lg font-bold">Invitation Error</h1>
-            <p className="text-sm text-red-500">{error}</p>
+            <p role="alert" className="text-sm text-red-500">{error}</p>
+            <button
+              type="button"
+              onClick={() => { setError(null); setStatus("loading"); setAttempt((value) => value + 1); }}
+              className="px-4 py-2 rounded-lg border border-blue-500 text-blue-600 text-sm font-semibold"
+            >
+              Try again
+            </button>
             <button
               type="button"
               onClick={() => router.push("/")}

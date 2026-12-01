@@ -1,3 +1,4 @@
+import { createClient as createSupabaseJsClient } from "@supabase/supabase-js";
 import { createServerClient } from "@supabase/ssr";
 import type { Profile, RoleKey } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
@@ -108,6 +109,43 @@ export async function authenticateFromCookieHeader(
 
   if (!user) return null;
   return upsertProfileFromSupabaseUser(user);
+}
+
+export async function authenticateFromAccessToken(
+  token: string | undefined
+): Promise<Profile | null> {
+  const cleaned = token?.trim();
+  if (!cleaned) return null;
+
+  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const supabaseKey =
+    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ??
+    process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
+
+  if (!supabaseUrl || !supabaseKey) return null;
+
+  const supabase = createSupabaseJsClient(supabaseUrl, supabaseKey, {
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
+
+  const {
+    data: { user },
+    error,
+  } = await supabase.auth.getUser(cleaned);
+
+  if (error || !user) return null;
+  return upsertProfileFromSupabaseUser(user);
+}
+
+export async function authenticateSocketHandshake(params: {
+  token?: unknown;
+  cookieHeader?: string;
+}): Promise<Profile | null> {
+  if (typeof params.token === "string" && params.token.trim().length > 0) {
+    const byToken = await authenticateFromAccessToken(params.token);
+    if (byToken) return byToken;
+  }
+  return authenticateFromCookieHeader(params.cookieHeader);
 }
 
 export interface WorkspaceAuthContext {

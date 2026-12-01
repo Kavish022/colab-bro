@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { LogoLoaderProvider } from "@/context/LogoLoaderContext";
 import { CallProvider } from "@/context/CallContext";
 import FloatingCallWindow from "@/components/call/FloatingCallWindow";
+import RecoveryLinkRedirect from "@/components/auth/RecoveryLinkRedirect";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -19,6 +20,7 @@ export default function RootLayout({
     <html lang="en" suppressHydrationWarning>
       <body className="antialiased bg-gray-50 dark:bg-gray-900 text-gray-900 dark:text-gray-100">
         <LogoLoaderProvider>
+          <RecoveryLinkRedirect />
           <CallProvider>
             {children}
             <FloatingCallWindow />

@@ -8,8 +8,12 @@
     "dev:next": "next dev",
     "build": "prisma generate && next build --webpack",
     "start": "tsx server.ts --prod",
+    "start:socket": "tsx socket-server-entry.ts",
     "postinstall": "prisma generate",
     "lint": "next lint",
+    "test:auth": "node --import tsx --test tests/auth-stage-one.test.mjs",
+    "test:auth:browser": "node tests/auth-stage-one.browser.mjs",
+    "test:network": "node --import tsx --test tests/network-connections.test.mjs",
     "db:generate": "prisma generate",
     "db:migrate": "prisma migrate deploy"
   },

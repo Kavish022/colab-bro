@@ -1,7 +1,14 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
+import { loginPath } from "@/lib/auth/navigation";
+import { authRequestOrigin, forwardedAuthCallback } from "@/lib/auth/recovery";
 
 export async function proxy(request: NextRequest) {
+  const forwardedCallback = forwardedAuthCallback(request.nextUrl);
+  if (forwardedCallback) return NextResponse.redirect(new URL(forwardedCallback, authRequestOrigin(request)));
+  if (["/auth/callback", "/reset-password"].includes(request.nextUrl.pathname)) {
+    return NextResponse.next({ request });
+  }
   let supabaseResponse = NextResponse.next({ request });
 
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -44,9 +51,10 @@ export async function proxy(request: NextRequest) {
       pathname.startsWith("/invite"))
   ) {
     const loginUrl = request.nextUrl.clone();
-    loginUrl.pathname = "/login";
-    loginUrl.searchParams.set("redirect", pathname);
-    return NextResponse.redirect(loginUrl);
+    const target = new URL(loginPath(`${pathname}${request.nextUrl.search}`), loginUrl.origin);
+    const response = NextResponse.redirect(target);
+    supabaseResponse.cookies.getAll().forEach((cookie) => response.cookies.set(cookie));
+    return response;
   }
 
   return supabaseResponse;

@@ -7,7 +7,8 @@ dotenv.config();
 
 const isProd =
   process.argv.includes("--prod") || process.env.NODE_ENV === "production";
-const hostname = process.env.HOSTNAME ?? "localhost";
+const hostname =
+  process.env.HOST ?? (isProd ? "0.0.0.0" : process.env.HOSTNAME ?? "localhost");
 const port = Number(process.env.PORT ?? 3000);
 
 const app = next({ dev: !isProd, hostname, port });
@@ -16,11 +17,14 @@ const handle = app.getRequestHandler();
 async function bootstrap() {
   await app.prepare();
 
-  const { initSocketServer } = await import(
-    "./src/server/realtime/socket-server"
-  );
+  const [{ initSocketServer }, { handleInternalHttpRequest }] =
+    await Promise.all([
+      import("./src/server/realtime/socket-server"),
+      import("./src/server/realtime/internal-http"),
+    ]);
 
   const server = http.createServer((req, res) => {
+    if (handleInternalHttpRequest(req, res)) return;
     void handle(req, res);
   });
 

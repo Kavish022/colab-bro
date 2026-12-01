@@ -640,12 +640,7 @@ export const workspaceService = {
     if (!invitation || invitation.revokedAt) {
       throw new ApiError(404, "Invitation not found or revoked");
     }
-    if (invitation.expiresAt < new Date()) {
-      throw new ApiError(410, "Invitation has expired");
-    }
-    if (invitation.usesCount >= invitation.maxUses) {
-      throw new ApiError(410, "Invitation usage limit reached");
-    }
+    if (invitation.workspace.isArchived) throw new ApiError(410, "This workspace has been archived");
     if (
       invitation.email &&
       invitation.email.toLowerCase() !== profile.email.toLowerCase()
@@ -653,59 +648,62 @@ export const workspaceService = {
       throw new ApiError(403, "This invitation was issued for a different email");
     }
 
-    await prisma.$transaction(async (tx) => {
-      await tx.workspaceMember.upsert({
-        where: {
-          workspaceId_userId: {
-            workspaceId: invitation.workspaceId,
-            userId: profile.id,
-          },
-        },
-        update: {},
-        create: {
+    const joined = await prisma.$transaction(async (tx) => {
+      const membership = await tx.workspaceMember.createMany({
+        skipDuplicates: true,
+        data: {
           workspaceId: invitation.workspaceId,
           userId: profile.id,
           roleId: invitation.roleId,
         },
       });
 
+      let clusterJoined = false;
       if (invitation.clusterId) {
-        await tx.clusterMember.upsert({
-          where: {
-            clusterId_userId: {
-              clusterId: invitation.clusterId,
-              userId: profile.id,
-            },
-          },
-          update: {},
-          create: {
+        const clusterMembership = await tx.clusterMember.createMany({
+          skipDuplicates: true,
+          data: {
             clusterId: invitation.clusterId,
             userId: profile.id,
             roleId: invitation.roleId,
           },
         });
+        clusterJoined = clusterMembership.count > 0;
       }
 
-      await tx.workspaceInvitation.update({
-        where: { id: invitation.id },
+      if (!membership.count && !clusterJoined) return false;
+
+      // Capacity and expiry are checked atomically; failure rolls back new access.
+      const consumed = await tx.workspaceInvitation.updateMany({
+        where: {
+          id: invitation.id,
+          revokedAt: null,
+          expiresAt: { gt: new Date() },
+          usesCount: { lt: invitation.maxUses },
+          workspace: { isArchived: false },
+        },
         data: {
           usesCount: { increment: 1 },
           acceptedAt: new Date(),
         },
       });
+      if (!consumed.count) throw new ApiError(410, "Invitation has expired, was revoked, or reached its usage limit");
+      return true;
     });
 
-    await auditRepository.record({
-      workspaceId: invitation.workspaceId,
-      actorId: profile.id,
-      action: "invitation.accepted",
-      targetType: "WorkspaceInvitation",
-      targetId: invitation.id,
-    });
+    if (joined) {
+      await auditRepository.record({
+        workspaceId: invitation.workspaceId,
+        actorId: profile.id,
+        action: "invitation.accepted",
+        targetType: "WorkspaceInvitation",
+        targetId: invitation.id,
+      });
 
-    realtimeEmitter.toWorkspace(invitation.workspaceId, "member:updated", {
-      workspaceId: invitation.workspaceId,
-    });
+      realtimeEmitter.toWorkspace(invitation.workspaceId, "member:updated", {
+        workspaceId: invitation.workspaceId,
+      });
+    }
 
     return { workspace: invitation.workspace };
   },

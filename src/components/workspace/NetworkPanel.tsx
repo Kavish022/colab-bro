@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Check,
   Loader2,
@@ -72,6 +72,9 @@ export default function NetworkPanel({
   const [threads, setThreads] = useState<DmThreadSummary[]>(initialThreads);
   const [searching, setSearching] = useState(false);
   const [connectingId, setConnectingId] = useState<string | null>(null);
+  const [connectionError, setConnectionError] = useState<string | null>(null);
+  const queryRef = useRef("");
+  const directoryRequestRef = useRef(0);
 
   // Active Direct Chat Drawer State
   const [activePeer, setActivePeer] = useState<UserBrief | null>(null);
@@ -81,16 +84,18 @@ export default function NetworkPanel({
   const [sendingDm, setSendingDm] = useState(false);
   const dmBottomRef = useRef<HTMLDivElement>(null);
 
-  const refreshDirectory = async (q = query) => {
+  const refreshDirectory = useCallback(async (q = queryRef.current) => {
+    const requestId = ++directoryRequestRef.current;
     const res = await fetch(
       `/api/network/users${q ? `?q=${encodeURIComponent(q)}` : ""}`
     );
     if (res.ok) {
       const data = await res.json();
+      if (requestId !== directoryRequestRef.current) return;
       setUsers(data.users ?? []);
       setConnections(data.connections ?? []);
     }
-  };
+  }, []);
 
   const refreshThreads = async () => {
     const res = await fetch("/api/dm");
@@ -125,7 +130,7 @@ export default function NetworkPanel({
       sock.off("network:updated", onNetworkUpdated);
       sock.off("dm:new", onDmNew);
     };
-  }, [activePeer?.id]);
+  }, [activePeer?.id, refreshDirectory]);
 
   useEffect(() => {
     dmBottomRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -133,6 +138,7 @@ export default function NetworkPanel({
 
   const handleSearch = async (val: string) => {
     setQuery(val);
+    queryRef.current = val;
     setSearching(true);
     try {
       await refreshDirectory(val);
@@ -142,16 +148,56 @@ export default function NetworkPanel({
   };
 
   const handleConnect = async (addresseeId: string) => {
+    if (connectingId) return;
     setConnectingId(addresseeId);
+    setConnectionError(null);
     try {
       const res = await fetch("/api/network/connections", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ addresseeId }),
       });
-      if (res.ok) {
-        await refreshDirectory();
+      const data: { connection?: ConnectionRecord; error?: string } = await res.json().catch(() => ({}));
+      if (!res.ok || !data.connection) throw new Error(data.error ?? "Unable to send the connection request. Please try again.");
+      const connection = data.connection;
+      // Ignore directory responses started before this confirmed change.
+      directoryRequestRef.current += 1;
+      setUsers((previous) => previous.map((user) => user.id === addresseeId ? {
+        ...user,
+        connectionId: connection.id,
+        connectionStatus: connection.status,
+        connectionDirection: connection.requesterId === currentUserId ? "sent" : "received",
+      } : user));
+      setConnections((previous) => [connection, ...previous.filter((item) => item.id !== connection.id)]);
+    } catch (error) {
+      setConnectionError(error instanceof Error && !(error instanceof TypeError) ? error.message : "Unable to send the connection request. Check your connection and try again.");
+    } finally {
+      setConnectingId(null);
+    }
+  };
+
+  const handleCancelRequest = async (user: DirectoryUser) => {
+    if (connectingId || !user.connectionId) return;
+    setConnectingId(user.id);
+    setConnectionError(null);
+    try {
+      const res = await fetch("/api/network/connections", {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ connectionId: user.connectionId }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        if (res.status === 404 || res.status === 409) await refreshDirectory();
+        throw new Error(data.error ?? "Unable to cancel the request. Please try again.");
       }
+      directoryRequestRef.current += 1;
+      setUsers((previous) => previous.map((peer) => peer.id === user.id ? {
+        ...peer, connectionId: null, connectionStatus: null, connectionDirection: null,
+      } : peer));
+      setConnections((previous) => previous.filter((connection) => connection.id !== user.connectionId));
+    } catch (error) {
+      setConnectionError(error instanceof Error && !(error instanceof TypeError) ? error.message : "Unable to cancel the request. Check your connection and try again.");
     } finally {
       setConnectingId(null);
     }
@@ -266,6 +312,7 @@ export default function NetworkPanel({
       </div>
 
       {/* Incoming Connection Requests */}
+      {connectionError && <p role="alert" className="text-xs text-red-600 dark:text-red-400">{connectionError}</p>}
       {incomingRequests.length > 0 && (
         <div className="p-3 rounded-xl bg-blue-50/70 dark:bg-blue-950/20 border border-blue-200 dark:border-blue-800/40 space-y-2">
           <div className="text-[11px] font-bold text-blue-700 dark:text-blue-300">
@@ -336,6 +383,17 @@ export default function NetworkPanel({
                     <span className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-emerald-50 dark:bg-emerald-950/30 text-emerald-700 dark:text-emerald-300 text-[11px] font-semibold">
                       <UserCheck size={12} /> Connected
                     </span>
+                  ) : u.connectionStatus === "PENDING" && u.connectionDirection === "sent" && u.connectionId ? (
+                    <button
+                      type="button"
+                      disabled={connectingId !== null}
+                      onClick={() => void handleCancelRequest(u)}
+                      aria-label={`Cancel request to ${u.name}`}
+                      className="px-2.5 py-1 rounded-lg border border-amber-200 bg-amber-50 text-amber-800 hover:border-red-300 hover:bg-red-50 hover:text-red-700 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-300 dark:hover:bg-red-950/30 dark:hover:text-red-300 text-[11px] font-semibold inline-flex items-center gap-1 disabled:opacity-50 disabled:cursor-not-allowed"
+                    >
+                      {connectingId === u.id ? <Loader2 size={11} className="animate-spin" /> : <X size={11} />}
+                      {connectingId === u.id ? "Cancelling..." : "Cancel request"}
+                    </button>
                   ) : u.connectionStatus === "PENDING" ? (
                     <span className="px-2 py-1 rounded-lg bg-amber-50 text-amber-700 text-[11px] font-semibold">
                       {u.connectionDirection === "sent" ? "Requested" : "Pending"}
@@ -343,7 +401,8 @@ export default function NetworkPanel({
                   ) : (
                     <button
                       type="button"
-                      disabled={connectingId === u.id}
+                      disabled={connectingId !== null}
+                      aria-label={`Connect with ${u.name}`}
                       onClick={() => void handleConnect(u.id)}
                       className="px-2.5 py-1 rounded-lg border border-gray-200 dark:border-gray-700 hover:border-blue-400 text-[11px] font-semibold inline-flex items-center gap-1"
                     >
@@ -352,7 +411,7 @@ export default function NetworkPanel({
                       ) : (
                         <UserPlus size={11} />
                       )}
-                      Connect
+                      {connectingId === u.id ? "Sending..." : "Connect"}
                     </button>
                   )}
 

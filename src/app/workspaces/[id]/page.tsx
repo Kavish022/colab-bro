@@ -4,22 +4,27 @@ import { workspaceService } from "@/server/services/workspace.service";
 import { toolkitService } from "@/server/services/toolkit.service";
 import { notificationService } from "@/server/services/notification.service";
 import WorkspaceDashboard from "@/components/workspace/WorkspaceDashboard";
+import { loginPath, selectInitialChannel } from "@/lib/auth/navigation";
 
 export const dynamic = "force-dynamic";
 
 export default async function WorkspacePage({
   params,
+  searchParams,
 }: {
   params: Promise<{ id: string }>;
+  searchParams: Promise<{ channel?: string | string[] }>;
 }) {
   const { id } = await params;
+  const { channel } = await searchParams;
 
   let profile;
   try {
     profile = await requireUser();
   } catch (error) {
     if (error instanceof ApiError && error.status === 401) {
-      redirect(`/login?redirect=/workspaces/${id}`);
+      const query = typeof channel === "string" ? `?${new URLSearchParams({ channel })}` : "";
+      redirect(loginPath(`/workspaces/${id}${query}`));
     }
     throw error;
   }
@@ -32,8 +37,12 @@ export default async function WorkspacePage({
       notificationService.list(profile.id, id),
     ]);
 
+    if (snapshot.workspace.isArchived) notFound();
+
     return (
       <WorkspaceDashboard
+        key={id}
+        initialChannelId={selectInitialChannel(snapshot.channels, typeof channel === "string" ? channel : undefined)}
         currentUser={{
           id: profile.id,
           name: profile.name,

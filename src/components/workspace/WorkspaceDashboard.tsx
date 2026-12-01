@@ -32,6 +32,7 @@ import {
   WifiOff,
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
+import { WORKSPACE_COOKIE } from "@/lib/auth/navigation";
 import { getColabSocket } from "@/lib/socket/client";
 import { useLogoLoader } from "@/context/LogoLoaderContext";
 import { useCall } from "@/context/CallContext";
@@ -79,6 +80,7 @@ type CenterView = "chat" | "docs" | "tasks" | "snippets" | "whiteboards" | "file
 type RightTab = "members" | "pinned" | "activity";
 
 interface WorkspaceDashboardProps {
+  initialChannelId: string;
   currentUser: UserBrief;
   myWorkspaces: WorkspaceSummary[];
   publicWorkspaces: Array<Pick<WorkspaceSummary, "id" | "name" | "description" | "slug">>;
@@ -119,6 +121,7 @@ interface WorkspaceDashboardProps {
 }
 
 export default function WorkspaceDashboard({
+  initialChannelId,
   currentUser,
   myWorkspaces,
   publicWorkspaces,
@@ -150,7 +153,7 @@ export default function WorkspaceDashboard({
   const [centerView, setCenterView] = useState<CenterView>("chat");
   const [rightTab, setRightTab] = useState<RightTab>("members");
   const [activeChannelId, setActiveChannelId] = useState<string>(
-    initialSnapshot.channels[0]?.id ?? ""
+    initialChannelId
   );
   const [darkMode, setDarkMode] = useState(false);
   const [socket, setSocket] = useState<Socket | null>(null);
@@ -173,6 +176,11 @@ export default function WorkspaceDashboard({
   const [notificationsOpen, setNotificationsOpen] = useState(false);
 
   const workspaceId = snapshot.workspace.id;
+  useEffect(() => {
+    const channelId = snapshot.channels.find((channel) => channel.id === activeChannelId)?.id;
+    const value = encodeURIComponent(JSON.stringify({ userId: currentUser.id, workspaceId, channelId }));
+    document.cookie = `${WORKSPACE_COOKIE}=${value}; Path=/; Max-Age=31536000; SameSite=Lax${location.protocol === "https:" ? "; Secure" : ""}`;
+  }, [currentUser.id, workspaceId, activeChannelId, snapshot.channels]);
   const canManage =
     snapshot.myRole === "OWNER" || snapshot.myRole === "ADMIN";
   const canEdit = snapshot.myRole !== "GUEST";

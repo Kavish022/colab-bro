@@ -126,6 +126,21 @@ export const networkService = {
     return connection;
   },
 
+  async cancelConnectionRequest(requesterId: string, connectionId: string) {
+    const existing = await prisma.userConnection.findUnique({ where: { id: connectionId } });
+    if (!existing) throw new ApiError(404, "Connection request no longer exists");
+    if (existing.requesterId !== requesterId) {
+      throw new ApiError(403, "Only the sender can cancel this connection request");
+    }
+    if (existing.status !== "PENDING") throw new ApiError(409, "This request is no longer pending");
+
+    const deleted = await networkRepository.cancelConnectionRequest(connectionId, requesterId);
+    if (!deleted.count) throw new ApiError(409, "This request changed before it could be cancelled. Please refresh and try again.");
+
+    realtimeEmitter.toUser(requesterId, "network:updated", { connectionId });
+    realtimeEmitter.toUser(existing.addresseeId, "network:updated", { connectionId });
+  },
+
   async respondConnectionRequest(
     userId: string,
     connectionId: string,

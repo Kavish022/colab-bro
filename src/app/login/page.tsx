@@ -15,18 +15,16 @@ import {
 import { createClient } from "@/lib/supabase/client";
 import { useLogoLoader } from "@/context/LogoLoaderContext";
 import { Button, Input } from "@/components/ui";
+import { authCallbackUrl, getReturnPath } from "@/lib/auth/navigation";
+import { authErrorMessage } from "@/lib/auth/errors";
 
-type AuthMode = "signin" | "signup" | "magic" | "forgot";
+type AuthMode = "signin" | "signup" | "magic" | "forgot" | "resend";
 
 function LoginForm() {
   const router = useRouter();
   const { renderLogo, showLoader } = useLogoLoader();
   const searchParams = useSearchParams();
-  const redirectParam = searchParams.get("redirect") ?? "/dashboard";
-  const nextPath =
-    redirectParam.startsWith("/") && !redirectParam.startsWith("//")
-      ? redirectParam
-      : "/dashboard";
+  const nextPath = getReturnPath(searchParams.get("redirect"));
 
   const [mode, setMode] = useState<AuthMode>("signin");
   const [fullName, setFullName] = useState("");
@@ -39,12 +37,19 @@ function LoginForm() {
   );
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
+  const [emailCooldown, setEmailCooldown] = useState(0);
+
+  useEffect(() => {
+    if (emailCooldown <= 0) return;
+    const timer = setTimeout(() => setEmailCooldown((seconds) => seconds - 1), 1000);
+    return () => clearTimeout(timer);
+  }, [emailCooldown]);
 
   useEffect(() => {
     const urlError = searchParams.get("error");
-    if (urlError) {
-      setError(urlError);
-    }
+    setError(urlError);
+    const requestedMode = searchParams.get("mode");
+    if (requestedMode === "forgot" || requestedMode === "resend") setMode(requestedMode);
   }, [searchParams]);
 
   const switchMode = (next: AuthMode) => {
@@ -58,44 +63,43 @@ function LoginForm() {
     setError(null);
     setMessage(null);
 
-    const supabase = createClient();
-    const callbackUrl = `${window.location.origin}/auth/callback?next=${encodeURIComponent(
-      nextPath
-    )}`;
-
-    const { error: oauthError } = await supabase.auth.signInWithOAuth({
-      provider,
-      options: { redirectTo: callbackUrl },
-    });
-
-    if (oauthError) {
-      setError(oauthError.message);
+    try {
+      const supabase = createClient();
+      const { error: oauthError } = await supabase.auth.signInWithOAuth({
+        provider,
+        options: { redirectTo: authCallbackUrl(window.location.origin, nextPath) },
+      });
+      if (oauthError) {
+        setError(authErrorMessage(oauthError));
+        setOauthLoading(null);
+      }
+    } catch {
+      setError("Unable to connect. Please try signing in again.");
       setOauthLoading(null);
     }
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (loading || oauthLoading || (emailCooldown > 0 && ["magic", "forgot", "resend"].includes(mode))) return;
     setLoading(true);
     setError(null);
     setMessage(null);
 
-    const supabase = createClient();
-    const callbackUrl = `${window.location.origin}/auth/callback?next=${encodeURIComponent(
-      nextPath
-    )}`;
-
     try {
+      const supabase = createClient();
+      const callbackUrl = authCallbackUrl(window.location.origin, nextPath);
       if (mode === "signin") {
         const { error: signInError } = await supabase.auth.signInWithPassword({
           email,
           password,
         });
         if (signInError) {
-          setError(signInError.message);
+          setError(authErrorMessage(signInError));
+          if (signInError.code === "email_not_confirmed") setMode("resend");
         } else {
           showLoader("Entering your workspace...");
-          router.push(nextPath);
+          router.replace(nextPath);
           router.refresh();
         }
       } else if (mode === "signup") {
@@ -108,15 +112,17 @@ function LoginForm() {
           },
         });
         if (signUpError) {
-          setError(signUpError.message);
+          setError(authErrorMessage(signUpError));
         } else if (data.session) {
-          router.push(nextPath);
+          showLoader("Entering your workspace...");
+          router.replace(nextPath);
           router.refresh();
         } else {
           setMessage(
             "Account created! Check your inbox to confirm your email, then sign in."
           );
           setMode("signin");
+          setEmailCooldown(60);
         }
       } else if (mode === "magic") {
         const { error: otpError } = await supabase.auth.signInWithOtp({
@@ -124,23 +130,38 @@ function LoginForm() {
           options: { emailRedirectTo: callbackUrl },
         });
         if (otpError) {
-          setError(otpError.message);
+          setError(authErrorMessage(otpError));
         } else {
           setMessage("Magic link sent! Check your email inbox to sign in.");
+          setEmailCooldown(60);
         }
       } else if (mode === "forgot") {
         const { error: resetError } =
           await supabase.auth.resetPasswordForEmail(email, {
-            redirectTo: callbackUrl,
+            redirectTo: authCallbackUrl(window.location.origin, nextPath, true),
           });
         if (resetError) {
-          setError(resetError.message);
+          setError(authErrorMessage(resetError));
         } else {
           setMessage(
-            "Password reset link sent! Check your email to set a new password."
+            "If an account exists for this email, you will receive a link to set a new password."
           );
+          setEmailCooldown(60);
+        }
+      } else if (mode === "resend") {
+        const { error: resendError } = await supabase.auth.resend({
+          type: "signup",
+          email,
+          options: { emailRedirectTo: callbackUrl },
+        });
+        if (resendError) setError(authErrorMessage(resendError));
+        else {
+          setMessage("If your account is awaiting confirmation, a new confirmation email is on its way. Check your inbox and spam folder.");
+          setEmailCooldown(60);
         }
       }
+    } catch {
+      setError("Unable to connect. Your details have been kept; please try again.");
     } finally {
       setLoading(false);
     }
@@ -163,6 +184,10 @@ function LoginForm() {
       heading: "Reset your password",
       sub: "Enter your email and we'll send you a recovery link.",
     },
+    resend: {
+      heading: "Confirm your email",
+      sub: "Request a new confirmation link for your account.",
+    },
   };
 
   return (
@@ -175,9 +200,10 @@ function LoginForm() {
             showWordmark: true,
             subtitle: "Real-Time Workspace",
           })}
-          {(mode === "magic" || mode === "forgot") && (
+          {(mode === "magic" || mode === "forgot" || mode === "resend") && (
             <button
               type="button"
+              disabled={loading || oauthLoading !== null}
               onClick={() => switchMode("signin")}
               className="flex items-center gap-1 text-xs font-medium text-gray-500 hover:text-gray-800 dark:text-gray-400 dark:hover:text-gray-200"
             >
@@ -192,6 +218,7 @@ function LoginForm() {
           <div className="grid grid-cols-2 gap-1 p-1 mb-6 rounded-xl bg-gray-100 dark:bg-gray-900">
             <button
               type="button"
+              disabled={loading || oauthLoading !== null}
               onClick={() => switchMode("signin")}
               className={`py-2 text-sm font-semibold rounded-lg transition-all ${
                 mode === "signin"
@@ -203,6 +230,7 @@ function LoginForm() {
             </button>
             <button
               type="button"
+              disabled={loading || oauthLoading !== null}
               onClick={() => switchMode("signup")}
               className={`py-2 text-sm font-semibold rounded-lg transition-all ${
                 mode === "signup"
@@ -225,14 +253,19 @@ function LoginForm() {
         </div>
 
         {/* Alerts */}
+        {nextPath.startsWith("/invite/") && (
+          <p className="mb-4 text-sm text-blue-700 dark:text-blue-300">
+            Sign in or create an account to accept your workspace invitation.
+          </p>
+        )}
         {error && (
-          <div className="mb-4 p-3 rounded-xl bg-red-50 dark:bg-red-950/50 border border-red-200 dark:border-red-900/60 text-red-700 dark:text-red-300 text-sm flex items-start gap-2">
+          <div role="alert" className="mb-4 p-3 rounded-xl bg-red-50 dark:bg-red-950/50 border border-red-200 dark:border-red-900/60 text-red-700 dark:text-red-300 text-sm flex items-start gap-2">
             <AlertCircle size={17} className="shrink-0 mt-0.5" />
             <span>{error}</span>
           </div>
         )}
         {message && (
-          <div className="mb-4 p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-900/60 text-emerald-700 dark:text-emerald-300 text-sm flex items-start gap-2">
+          <div role="status" className="mb-4 p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-900/60 text-emerald-700 dark:text-emerald-300 text-sm flex items-start gap-2">
             <CheckCircle2 size={17} className="shrink-0 mt-0.5" />
             <span>{message}</span>
           </div>
@@ -286,6 +319,7 @@ function LoginForm() {
           {mode === "signup" && (
             <Input
               label="Full Name"
+              autoComplete="name"
               type="text"
               required
               value={fullName}
@@ -296,6 +330,7 @@ function LoginForm() {
 
           <Input
             label="Email Address"
+            autoComplete="email"
             type="email"
             required
             leftIcon={<Mail size={16} />}
@@ -307,6 +342,7 @@ function LoginForm() {
           {(mode === "signin" || mode === "signup") && (
             <Input
               label="Password"
+              autoComplete={mode === "signup" ? "new-password" : "current-password"}
               type={showPassword ? "text" : "password"}
               required
               minLength={6}
@@ -317,6 +353,7 @@ function LoginForm() {
                 mode === "signin" ? (
                   <button
                     type="button"
+                    disabled={loading || oauthLoading !== null}
                     onClick={() => switchMode("forgot")}
                     className="text-xs font-medium text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
                   >
@@ -341,24 +378,41 @@ function LoginForm() {
             type="submit"
             fullWidth
             loading={loading}
-            disabled={oauthLoading !== null}
+            disabled={oauthLoading !== null || (emailCooldown > 0 && ["magic", "forgot", "resend"].includes(mode))}
           >
             {mode === "signin" && "Sign In"}
             {mode === "signup" && "Create Account"}
             {mode === "magic" && "Send Magic Link"}
             {mode === "forgot" && "Send Reset Link"}
+            {mode === "resend" && "Resend Confirmation Email"}
           </Button>
+          {emailCooldown > 0 && (
+            <p role="status" className="text-xs text-gray-500 dark:text-gray-400">
+              You can request another email in {emailCooldown} seconds.
+            </p>
+          )}
         </form>
 
         {/* Magic Link Switcher */}
         {(mode === "signin" || mode === "signup") && (
           <button
             type="button"
+            disabled={loading || oauthLoading !== null}
             onClick={() => switchMode("magic")}
             className="mt-3 w-full py-2.5 px-4 rounded-xl border border-gray-200 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-700/50 text-sm font-medium text-gray-700 dark:text-gray-300 flex items-center justify-center gap-2 transition-colors"
           >
             <Sparkles size={15} className="text-blue-600 dark:text-blue-400" />
             Sign in with a Magic Link
+          </button>
+        )}
+        {mode === "signin" && (
+          <button
+            type="button"
+            disabled={loading || oauthLoading !== null}
+            onClick={() => switchMode("resend")}
+            className="mt-4 w-full text-sm text-blue-600 dark:text-blue-400 hover:underline disabled:opacity-50"
+          >
+            Resend confirmation email
           </button>
         )}
       </div>
