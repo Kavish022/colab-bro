@@ -14,6 +14,8 @@
     "test:auth": "node --import tsx --test tests/auth-stage-one.test.mjs",
     "test:auth:browser": "node tests/auth-stage-one.browser.mjs",
     "test:network": "node --import tsx --test tests/network-connections.test.mjs",
+    "test:tasks": "node --import tsx --test tests/tasks-board.test.mjs",
+    "test:tasks:browser": "node tests/tasks-board.browser.mjs",
     "db:generate": "prisma generate",
     "db:migrate": "prisma migrate deploy"
   },

@@ -184,6 +184,7 @@ export default function WorkspaceDashboard({
   const canManage =
     snapshot.myRole === "OWNER" || snapshot.myRole === "ADMIN";
   const canEdit = snapshot.myRole !== "GUEST";
+  const canEditTasks = snapshot.myRole === "OWNER" || snapshot.myPermissions.includes("resource:write");
 
   const refreshWorkspace = useCallback(async () => {
     const [snapRes, resRes] = await Promise.all([
@@ -720,8 +721,11 @@ export default function WorkspaceDashboard({
               workspaceId={workspaceId}
               tasks={resources.tasks}
               members={snapshot.members}
-              canEdit={canEdit}
-              onRefresh={() => void refreshWorkspace()}
+              canEdit={canEditTasks}
+              onSaved={(task) => setResources((previous) => ({
+                ...previous,
+                tasks: [task, ...previous.tasks.filter((item) => item.id !== task.id)],
+              }))}
             />
           )}
 

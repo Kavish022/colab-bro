@@ -19,6 +19,7 @@ import Editor from "@/components/Editor";
 import { uploadFileToSignedUrl } from "@/lib/supabase/client";
 import { Button, Input, Select, Textarea } from "@/components/ui";
 import { SupabaseYjsProvider } from "@/lib/yjs/supabase-provider";
+import { TASK_TITLE_MAX_LENGTH, taskTitleSchema } from "@/lib/tasks/validation";
 import type {
   DocumentItem,
   MessageAttachmentItem,
@@ -227,7 +228,39 @@ interface TasksPanelProps {
   tasks: TaskItem[];
   members: WorkspaceMemberItem[];
   canEdit: boolean;
-  onRefresh: () => void;
+  onSaved: (task: TaskItem) => void;
+}
+
+async function saveTask(
+  workspaceId: string,
+  method: "POST" | "PATCH",
+  input: Record<string, unknown>
+): Promise<TaskItem> {
+  let res: Response;
+  try {
+    res = await fetch(`/api/workspaces/${workspaceId}/tasks`, {
+      method,
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(input),
+    });
+  } catch {
+    throw new Error("Unable to reach the server. Check your connection and try again.");
+  }
+
+  const data = await res.json().catch(() => null);
+  if (res.status === 401) {
+    throw new Error("Your session has expired. Sign in again to save tasks.");
+  }
+  if (res.status === 403) {
+    throw new Error("You do not have permission to edit tasks in this workspace. Ask an owner or admin for access.");
+  }
+  if (!res.ok) {
+    throw new Error(typeof data?.error === "string" ? data.error : "Could not save the task. Please try again.");
+  }
+  if (typeof data?.task?.id !== "string") {
+    throw new Error("The server did not confirm the saved task. Refresh the board before trying again.");
+  }
+  return data.task;
 }
 
 export function TasksPanel({
@@ -235,7 +268,7 @@ export function TasksPanel({
   tasks,
   members,
   canEdit,
-  onRefresh,
+  onSaved,
 }: TasksPanelProps) {
   const [title, setTitle] = useState("");
   const [assigneeId, setAssigneeId] = useState("");
@@ -244,25 +277,31 @@ export function TasksPanel({
   );
   const [creating, setCreating] = useState(false);
   const [updatingId, setUpdatingId] = useState<string | null>(null);
+  const [titleError, setTitleError] = useState<string | null>(null);
+  const [createError, setCreateError] = useState<string | null>(null);
+  const [updateError, setUpdateError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!title.trim()) return;
+    if (creating || !canEdit) return;
+    setCreateError(null);
+    setNotice(null);
+    const parsedTitle = taskTitleSchema.safeParse(title);
+    setTitleError(parsedTitle.success ? null : parsedTitle.error.issues[0].message);
+    if (!parsedTitle.success) return;
     setCreating(true);
     try {
-      const res = await fetch(`/api/workspaces/${workspaceId}/tasks`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          title: title.trim(),
-          assigneeId: assigneeId || null,
-          priority,
-        }),
+      const task = await saveTask(workspaceId, "POST", {
+        title: parsedTitle.data,
+        assigneeId: assigneeId || null,
+        priority,
       });
-      if (res.ok) {
-        setTitle("");
-        onRefresh();
-      }
+      onSaved(task);
+      setTitle("");
+      setNotice("Task added.");
+    } catch (error) {
+      setCreateError(error instanceof Error ? error.message : "Could not add the task. Please try again.");
     } finally {
       setCreating(false);
     }
@@ -272,14 +311,16 @@ export function TasksPanel({
     taskId: string,
     status: TaskItem["status"]
   ) => {
+    if (updatingId || !canEdit) return;
+    setUpdateError(null);
+    setNotice(null);
     setUpdatingId(taskId);
     try {
-      await fetch(`/api/workspaces/${workspaceId}/tasks`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ taskId, status }),
-      });
-      onRefresh();
+      const task = await saveTask(workspaceId, "PATCH", { taskId, status });
+      onSaved(task);
+      setNotice("Task status updated.");
+    } catch (error) {
+      setUpdateError(error instanceof Error ? error.message : "Could not update the task. Please try again.");
     } finally {
       setUpdatingId(null);
     }
@@ -301,18 +342,25 @@ export function TasksPanel({
         </h2>
 
         {canEdit && (
-          <form onSubmit={handleCreate} className="flex items-center gap-2 flex-wrap">
+          <form onSubmit={handleCreate} noValidate className="flex items-start gap-2 flex-wrap">
             <div className="w-48">
               <Input
                 inputSize="xs"
+                aria-label="Task title"
+                required
+                maxLength={TASK_TITLE_MAX_LENGTH}
+                disabled={creating}
                 value={title}
-                onChange={(e) => setTitle(e.target.value)}
+                onChange={(e) => { setTitle(e.target.value); setTitleError(null); }}
+                error={titleError ?? undefined}
                 placeholder="New task title..."
               />
             </div>
             <div className="w-36">
               <Select
                 size="xs"
+                aria-label="Task assignee"
+                disabled={creating}
                 minMenuWidth={200}
                 value={assigneeId}
                 onChange={setAssigneeId}
@@ -330,6 +378,8 @@ export function TasksPanel({
             <div className="w-28">
               <Select
                 size="xs"
+                aria-label="Task priority"
+                disabled={creating}
                 minMenuWidth={150}
                 value={priority}
                 onChange={setPriority}
@@ -353,6 +403,19 @@ export function TasksPanel({
           </form>
         )}
       </div>
+
+      {!canEdit && (
+        <p className="text-xs text-gray-500 dark:text-gray-400">
+          You can view tasks. Ask an owner or admin for permission to add or update tasks.
+        </p>
+      )}
+      {(createError || updateError) && (
+        <div role="alert" className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700 dark:border-red-900 dark:bg-red-950/30 dark:text-red-300">
+          {createError && <p>{createError}</p>}
+          {updateError && <p>{updateError}</p>}
+        </div>
+      )}
+      {notice && <p role="status" className="text-xs text-emerald-700 dark:text-emerald-400">{notice}</p>}
 
       <div className="flex-1 grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3 overflow-y-auto">
         {columns.map((col) => {
@@ -396,7 +459,8 @@ export function TasksPanel({
                             size="xs"
                             align="right"
                             minMenuWidth={150}
-                            disabled={updatingId === task.id}
+                            aria-label={`Status for ${task.title}`}
+                            disabled={Boolean(updatingId)}
                             value={task.status}
                             onChange={(nextStatus) =>
                               void handleStatusChange(task.id, nextStatus)

@@ -1,7 +1,8 @@
 import { z } from "zod";
+import { taskTitleSchema } from "@/lib/tasks/validation";
 
 export const createTaskSchema = z.object({
-  title: z.string().trim().min(1).max(160),
+  title: taskTitleSchema,
   description: z.string().trim().max(2000).optional(),
   clusterId: z.string().uuid().optional(),
   assigneeId: z.string().uuid().nullable().optional(),
@@ -11,7 +12,7 @@ export const createTaskSchema = z.object({
 });
 
 export const updateTaskSchema = z.object({
-  title: z.string().trim().min(1).max(160).optional(),
+  title: taskTitleSchema.optional(),
   description: z.string().trim().max(2000).optional(),
   assigneeId: z.string().uuid().nullable().optional(),
   status: z.enum(["TODO", "IN_PROGRESS", "IN_REVIEW", "DONE"]).optional(),
